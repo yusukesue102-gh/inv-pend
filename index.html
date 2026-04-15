@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body { font-family: sans-serif; margin: 20px; }
+    #history { border: 1px solid #ccc; height: 350px; overflow-y: scroll; padding: 10px; background: #f9f9f9; font-family: monospace; }
+    .log-item { border-bottom: 1px dashed #ddd; padding: 5px 0; display: flex; justify-content: space-between; }
+    .val-group { color: #d35400; font-weight: bold; }
+    .time { color: #888; font-size: 0.9em; }
+    .controls { margin-bottom: 15px; background: #eee; padding: 10px; border-radius: 5px; }
+  </style>
+</head>
+<body>
+  <h3>倒立振子 パラメータ調整</h3>
+  <button onclick="connect()">Arduinoに接続</button>
+  <hr>
+  
+  <div class="controls">
+    送信: <input type="text" id="val" value="Kp=1.0" placeholder="例: Kp=1.2">
+    <button onclick="send()">送信</button>
+  </div>
+  
+  <strong>パラメータ履歴 (最新が下):</strong>
+  <div id="history"></div>
+
+  <script>
+    let char;
+    const historyDiv = document.getElementById('history');
+    let lastValue = "";
+    let lastTime = 0;
+
+    async function connect() {
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: ['965faa66-e492-4af1-8c42-deef6500ee8c'] }]
+        });
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService('965faa66-e492-4af1-8c42-deef6500ee8c');
+        char = await service.getCharacteristic('5ba1f964-5516-4fa1-a601-688a59fe6e8f');
+
+        await char.startNotifications();
+        char.addEventListener('characteristicvaluechanged', onValueChanged);
+
+        addLog("--- 接続成功 ---");
+      } catch (e) {
+        alert("接続失敗: " + e);
+      }
+    }
+
+    async function send() {
+      if (!char) { alert("接続されていません"); return; }
+      const val = document.getElementById('val').value;
+      await char.writeValue(new TextEncoder().encode(val));
+    }
+
+    function onValueChanged(event) {
+      const value = new TextDecoder().decode(event.target.value);
+      const now = Date.now();
+      if (value === lastValue && (now - lastTime) < 100) return;
+      
+      lastValue = value;
+      lastTime = now;
+      addLog(value);
+    }
+
+    function addLog(text) {
+      const now = new Date();
+      const timeStr = now.getHours().toString().padStart(2, '0') + ":" + 
+                      now.getMinutes().toString().padStart(2, '0') + ":" + 
+                      now.getSeconds().toString().padStart(2, '0');
+
+      const item = document.createElement('div');
+      item.className = 'log-item';
+      item.innerHTML = `<span class="val-group">${text}</span><span class="time">[${timeStr}]</span>`;
+      
+      historyDiv.appendChild(item);
+      historyDiv.scrollTop = historyDiv.scrollHeight;
+    }
+  </script>
+</body>
+</html>
